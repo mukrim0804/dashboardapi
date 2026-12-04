@@ -156,7 +156,7 @@ body {
     gap: 0;
 }
 
-.masthead-nav a {
+.masthead-nav > a {
     font-size: 0.78rem;
     font-weight: 500;
     color: var(--ink-secondary);
@@ -166,7 +166,7 @@ body {
     transition: color 0.12s ease, background 0.12s ease;
 }
 
-.masthead-nav a:hover {
+.masthead-nav > a:hover {
     color: var(--teal-700);
     background: var(--bg-canvas);
 }
@@ -177,6 +177,50 @@ body {
     color: var(--ink-muted);
     padding: 0.45rem 0.85rem;
     border-left: 1px solid var(--border-subtle);
+}
+
+.masthead-lang {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.35rem 0 0.35rem 0.75rem;
+    border-left: 1px solid var(--border-subtle);
+}
+
+.lang-switch {
+    display: inline-flex;
+    border: 1px solid var(--border-strong);
+    border-radius: 3px;
+    overflow: hidden;
+    background: var(--bg-canvas);
+}
+
+.lang-opt {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.22rem 0.52rem;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--ink-secondary);
+    text-decoration: none;
+    border-right: 1px solid var(--border);
+    transition: background 0.12s ease, color 0.12s ease;
+}
+
+.lang-opt:last-child {
+    border-right: none;
+}
+
+.lang-opt:hover {
+    background: var(--bg-hover);
+    color: var(--ink-primary);
+}
+
+.lang-opt.active {
+    background: var(--teal-700);
+    color: #fff;
 }
 
 /* Main Frame */
@@ -1027,5 +1071,22 @@ body {
     .masthead-nav {
         width: 100%;
         border-top: 1px solid var(--border-subtle);
+        flex-wrap: wrap;
+        justify-content: space-between;
+    }
+
+    .masthead-nav > a {
+        padding: 0.45rem 0.55rem;
+        border-left: none;
+    }
+
+    .masthead-spec {
+        display: none;
+    }
+
+    .masthead-lang {
+        border-left: none;
+        padding: 0.35rem 0;
+        margin-left: auto;
     }
 }
