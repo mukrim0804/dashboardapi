@@ -1,14 +1,14 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="{{ app()->getLocale() }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Nusantara Weather API — Observatorium Cuaca &amp; Iklim Kota Indonesia</title>
-    <meta name="description" content="Dashboard Public REST API Cuaca &amp; Iklim Kota Indonesia berbasis Laravel, Service Layer, Cache TTL, Graceful Fallback, dan Chart.js menggunakan Open-Meteo API.">
+    <title>{{ __('dashboard.meta.title') }}</title>
+    <meta name="description" content="{{ __('dashboard.meta.description') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ asset('css/dashboard.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/dashboard.css') }}?v=2">
 </head>
 <body>
     <div id="loadingBar" class="loading-bar" aria-hidden="true"></div>
@@ -19,26 +19,40 @@
                 <span class="station-code">ID-METEO</span>
                 <h1 class="masthead-title">Nusantara Weather API</h1>
                 <span class="masthead-sep" aria-hidden="true">/</span>
-                <span class="masthead-sub">Cuaca &amp; Iklim Kota Indonesia</span>
+                <span class="masthead-sub">{{ __('dashboard.header.subtitle') }}</span>
             </a>
 
-            <nav class="masthead-nav" aria-label="Navigasi Dashboard">
-                <a href="#observasi">Observasi</a>
-                <a href="#analytics">Grafik</a>
-                <a href="#prakiraan">Prakiraan</a>
-                <a href="#api-explorer">API Console</a>
+            <nav class="masthead-nav" aria-label="{{ __('dashboard.header.nav_aria') }}">
+                <a href="#observasi">{{ __('dashboard.header.nav_observation') }}</a>
+                <a href="#analytics">{{ __('dashboard.header.nav_charts') }}</a>
+                <a href="#prakiraan">{{ __('dashboard.header.nav_forecast') }}</a>
+                <a href="#api-explorer">{{ __('dashboard.header.nav_console') }}</a>
                 <span class="masthead-spec">TTL {{ (int) ($cacheTtlSeconds / 60) }}m · {{ strtoupper($cacheDriver) }}</span>
+                <div class="masthead-lang" role="group" aria-label="{{ __('dashboard.header.lang_switcher_aria') }}">
+                    <div class="lang-switch">
+                        <a
+                            href="{{ route('lang.switch', ['locale' => 'id']) }}"
+                            class="lang-opt {{ $currentLocale === 'id' ? 'active' : '' }}"
+                            @if ($currentLocale === 'id') aria-current="true" @endif
+                        >ID</a>
+                        <a
+                            href="{{ route('lang.switch', ['locale' => 'en']) }}"
+                            class="lang-opt {{ $currentLocale === 'en' ? 'active' : '' }}"
+                            @if ($currentLocale === 'en') aria-current="true" @endif
+                        >EN</a>
+                    </div>
+                </div>
             </nav>
         </div>
     </header>
 
     <main class="page-shell">
         {{-- Workbench Control Bar + Station Switcher --}}
-        <section class="workbench" aria-label="Kontrol Stasiun dan Simulasi Cache">
+        <section class="workbench" aria-label="{{ __('dashboard.workbench.aria') }}">
             <div class="workbench-top">
                 <div class="workbench-filters">
                     <div class="field-group">
-                        <label for="citySelect" class="field-label">Stasiun Kota</label>
+                        <label for="citySelect" class="field-label">{{ __('dashboard.workbench.city_label') }}</label>
                         <select id="citySelect" class="field-select">
                             @foreach ($cities as $city)
                                 <option value="{{ $city['slug'] }}" @selected($city['slug'] === $defaultCity)>
@@ -49,15 +63,15 @@
                     </div>
 
                     <div class="field-group">
-                        <span class="field-label">Rentang Prakiraan</span>
-                        <div class="seg-group" role="group" aria-label="Rentang Hari Prakiraan">
+                        <span class="field-label">{{ __('dashboard.workbench.range_label') }}</span>
+                        <div class="seg-group" role="group" aria-label="{{ __('dashboard.workbench.range_aria') }}">
                             @foreach ($allowedDays as $dayOption)
                                 <button
                                     type="button"
                                     class="seg-btn {{ $dayOption === $defaultDays ? 'active' : '' }}"
                                     data-days="{{ $dayOption }}"
                                 >
-                                    {{ $dayOption }}H
+                                    {{ $dayOption }}{{ __('dashboard.workbench.day_suffix') }}
                                 </button>
                             @endforeach
                         </div>
@@ -65,22 +79,22 @@
                 </div>
 
                 <div class="workbench-actions">
-                    <button type="button" id="btnFetchNormal" class="btn btn-primary" title="Ambil data menggunakan cache bila masih aktif">
-                        Ambil Data
+                    <button type="button" id="btnFetchNormal" class="btn btn-primary" title="{{ __('dashboard.workbench.btn_fetch_title') }}">
+                        {{ __('dashboard.workbench.btn_fetch') }}
                     </button>
-                    <button type="button" id="btnForceRefresh" class="btn" title="Lewati cache dan tarik langsung dari Open-Meteo">
-                        Force Refresh
+                    <button type="button" id="btnForceRefresh" class="btn" title="{{ __('dashboard.workbench.btn_refresh_title') }}">
+                        {{ __('dashboard.workbench.btn_refresh') }}
                     </button>
-                    <button type="button" id="btnClearCache" class="btn" title="Kosongkan fresh cache Laravel">
-                        Clear Cache
+                    <button type="button" id="btnClearCache" class="btn" title="{{ __('dashboard.workbench.btn_clear_title') }}">
+                        {{ __('dashboard.workbench.btn_clear') }}
                     </button>
-                    <button type="button" id="btnSimulateDown" class="btn btn-outage" title="Aktifkan simulasi API upstream down untuk uji fallback">
-                        <span id="simulateDownLabel">Simulasi API Down</span>
+                    <button type="button" id="btnSimulateDown" class="btn btn-outage" title="{{ __('dashboard.workbench.btn_simulate_down_title') }}">
+                        <span id="simulateDownLabel">{{ __('dashboard.workbench.btn_simulate_down') }}</span>
                     </button>
                 </div>
             </div>
 
-            <div class="station-strip" id="cityPills" role="tablist" aria-label="Pintasan Stasiun Kota">
+            <div class="station-strip" id="cityPills" role="tablist" aria-label="{{ __('dashboard.workbench.stations_aria') }}">
                 @foreach ($cities as $city)
                     <button
                         type="button"
@@ -88,7 +102,7 @@
                         class="station-tab {{ $city['slug'] === $defaultCity ? 'active' : '' }}"
                         data-city-pill="{{ $city['slug'] }}"
                     >
-                        <span class="cache-led {{ $city['cache']['is_cached'] ? 'warm' : '' }}" title="Indikator fresh cache"></span>
+                        <span class="cache-led {{ $city['cache']['is_cached'] ? 'warm' : '' }}" title="{{ __('dashboard.workbench.cache_led_title') }}"></span>
                         <span>{{ $city['name'] }}</span>
                     </button>
                 @endforeach
@@ -98,20 +112,20 @@
         {{-- Graceful Fallback Alert Strip --}}
         <section id="fallbackBanner" class="fallback-strip" role="alert">
             <div>
-                <h4 id="fallbackTitle">Graceful Fallback Aktif</h4>
-                <p id="fallbackMessage">API upstream sedang tidak dapat dijangkau. Sistem tetap menyajikan data terakhir yang tersedia.</p>
+                <h4 id="fallbackTitle">{{ __('dashboard.fallback.default_title') }}</h4>
+                <p id="fallbackMessage">{{ __('dashboard.fallback.default_message') }}</p>
             </div>
         </section>
 
         {{-- Primary Asymmetric Observatory Grid --}}
-        <section id="observasi" class="observatory-grid" aria-label="Pembacaan Cuaca dan Telemetri API">
+        <section id="observasi" class="observatory-grid" aria-label="{{ __('dashboard.observation.aria') }}">
             {{-- Left: Weather Instrument Readout --}}
             <article class="panel observation-panel">
                 <div class="obs-header">
                     <div>
-                        <p class="panel-kicker">PEMBACAAN STASIUN SAAT INI</p>
-                        <h2 id="heroCity" class="obs-city">Memuat Kota...</h2>
-                        <p id="heroRegion" class="obs-region">Menghubungkan ke OpenMeteoService...</p>
+                        <p class="panel-kicker">{{ __('dashboard.observation.kicker') }}</p>
+                        <h2 id="heroCity" class="obs-city">{{ __('dashboard.observation.loading_city') }}</h2>
+                        <p id="heroRegion" class="obs-region">{{ __('dashboard.observation.connecting') }}</p>
                     </div>
                     <span id="heroCoords" class="obs-coords">-- , --</span>
                 </div>
@@ -121,46 +135,46 @@
                         <div id="heroIcon" class="obs-icon" aria-hidden="true"></div>
                         <div>
                             <div id="heroTemp" class="obs-temp">--°C</div>
-                            <div id="heroCondition" class="obs-condition">Memuat kondisi...</div>
-                            <div id="heroFeels" class="obs-feels">Terasa seperti --°C</div>
+                            <div id="heroCondition" class="obs-condition">{{ __('dashboard.observation.loading_condition') }}</div>
+                            <div id="heroFeels" class="obs-feels">{{ __('dashboard.observation.feels_placeholder') }}</div>
                         </div>
                     </div>
 
                     <div id="heroSummaryPills" class="obs-summary-inline">
-                        <span>Memuat ringkasan iklim...</span>
+                        <span>{{ __('dashboard.observation.loading_summary') }}</span>
                     </div>
                 </div>
 
                 <div class="spec-strip">
                     <div class="spec-cell">
-                        <span class="spec-label">Kelembapan</span>
+                        <span class="spec-label">{{ __('dashboard.observation.humidity') }}</span>
                         <span id="kpiHumidity" class="spec-value">--%</span>
-                        <span id="kpiHumidityFoot" class="spec-note">Relatif 2m</span>
+                        <span id="kpiHumidityFoot" class="spec-note">{{ __('dashboard.observation.humidity_note') }}</span>
                     </div>
                     <div class="spec-cell">
-                        <span class="spec-label">Angin</span>
-                        <span id="kpiWind" class="spec-value">-- km/j</span>
-                        <span id="kpiWindFoot" class="spec-note">Arah 10m</span>
+                        <span class="spec-label">{{ __('dashboard.observation.wind') }}</span>
+                        <span id="kpiWind" class="spec-value">-- {{ __('dashboard.observation.wind_unit') }}</span>
+                        <span id="kpiWindFoot" class="spec-note">{{ __('dashboard.observation.wind_note') }}</span>
                     </div>
                     <div class="spec-cell">
-                        <span class="spec-label">Presipitasi</span>
+                        <span class="spec-label">{{ __('dashboard.observation.precipitation') }}</span>
                         <span id="kpiRain" class="spec-value">-- mm</span>
-                        <span id="kpiRainFoot" class="spec-note">Peluang hujan</span>
+                        <span id="kpiRainFoot" class="spec-note">{{ __('dashboard.observation.precipitation_note') }}</span>
                     </div>
                     <div class="spec-cell">
-                        <span class="spec-label">Awan &amp; UV</span>
+                        <span class="spec-label">{{ __('dashboard.observation.cloud_uv') }}</span>
                         <span id="kpiCloudUv" class="spec-value">--%</span>
-                        <span id="kpiCloudUvFoot" class="spec-note">Indeks UV maks</span>
+                        <span id="kpiCloudUvFoot" class="spec-note">{{ __('dashboard.observation.cloud_uv_note') }}</span>
                     </div>
                 </div>
             </article>
 
             {{-- Right: Monospace API Telemetry Ledger --}}
-            <aside class="panel telemetry-panel" aria-label="Telemetri Cache dan API Real-Time">
+            <aside class="panel telemetry-panel" aria-label="{{ __('dashboard.telemetry.aria') }}">
                 <div class="panel-head">
                     <div>
-                        <p class="panel-kicker">TELEMETRI REST API</p>
-                        <h3 class="panel-title">Status Sumber Data &amp; Cache</h3>
+                        <p class="panel-kicker">{{ __('dashboard.telemetry.kicker') }}</p>
+                        <h3 class="panel-title">{{ __('dashboard.telemetry.title') }}</h3>
                     </div>
                     <span class="mono" style="font-size:0.71rem;color:var(--ink-muted);">OPEN-METEO v1</span>
                 </div>
@@ -169,7 +183,7 @@
                     <div class="ledger-row">
                         <span class="ledger-key">CACHE_STATUS</span>
                         <span id="statusBadge" class="status-tag tag-live">
-                            <span class="sq"></span>MEMUAT...
+                            <span class="sq"></span>{{ __('dashboard.telemetry.loading_badge') }}
                         </span>
                     </div>
 
@@ -186,7 +200,7 @@
                         <div class="ttl-meter">
                             <div id="ttlBarFill" class="ttl-meter-fill" style="width:0%;"></div>
                         </div>
-                        <span id="ttlSub" class="mono" style="font-size:0.69rem;color:var(--ink-muted);">TTL default {{ $cacheTtlSeconds }}s</span>
+                        <span id="ttlSub" class="mono" style="font-size:0.69rem;color:var(--ink-muted);">{{ __('dashboard.telemetry.default_ttl_prefix') }} {{ $cacheTtlSeconds }}s</span>
                     </div>
 
                     <div class="ledger-row">
@@ -201,19 +215,19 @@
                 </div>
 
                 <div id="statusSub" class="ledger-sub-note">
-                    Menunggu respons dari endpoint internal /api/weather...
+                    {{ __('dashboard.telemetry.waiting_response') }}
                 </div>
                 <span id="fetchedAtSub" style="display:none;"></span>
             </aside>
         </section>
 
         {{-- Interactive Charts (Climate Atlas Style) --}}
-        <section id="analytics" class="charts-grid" aria-label="Grafik Interaktif Cuaca">
+        <section id="analytics" class="charts-grid" aria-label="{{ __('dashboard.charts.aria') }}">
             <div class="panel">
                 <div class="panel-head">
                     <div>
-                        <p class="panel-kicker">ANALISIS TERMAL</p>
-                        <h3 class="panel-title">Suhu Maksimum &amp; Minimum Harian (°C)</h3>
+                        <p class="panel-kicker">{{ __('dashboard.charts.thermal_kicker') }}</p>
+                        <h3 class="panel-title">{{ __('dashboard.charts.thermal_title') }}</h3>
                     </div>
                 </div>
                 <div class="panel-body">
@@ -226,12 +240,12 @@
             <div class="panel">
                 <div class="panel-head">
                     <div>
-                        <p class="panel-kicker">HIDROMETEOROLOGI</p>
-                        <h3 class="panel-title">Curah Hujan &amp; Kelembapan</h3>
+                        <p class="panel-kicker">{{ __('dashboard.charts.hydro_kicker') }}</p>
+                        <h3 class="panel-title">{{ __('dashboard.charts.hydro_title') }}</h3>
                     </div>
                     <div class="seg-group" role="tablist">
-                        <button type="button" class="seg-btn active" data-chart-tab="precip">Hujan</button>
-                        <button type="button" class="seg-btn" data-chart-tab="humidity">24 Jam</button>
+                        <button type="button" class="seg-btn active" data-chart-tab="precip">{{ __('dashboard.charts.tab_rain') }}</button>
+                        <button type="button" class="seg-btn" data-chart-tab="humidity">{{ __('dashboard.charts.tab_24h') }}</button>
                     </div>
                 </div>
                 <div class="panel-body">
@@ -243,11 +257,11 @@
         </section>
 
         {{-- Forecast Ledger Table --}}
-        <section id="prakiraan" class="panel" aria-label="Tabel Prakiraan Harian">
+        <section id="prakiraan" class="panel" aria-label="{{ __('dashboard.forecast.aria') }}">
             <div class="panel-head">
                 <div>
-                    <p class="panel-kicker">LOG PRAKIRAAN</p>
-                    <h3 id="forecastTableTitle" class="panel-title">Detail Prakiraan Harian</h3>
+                    <p class="panel-kicker">{{ __('dashboard.forecast.kicker') }}</p>
+                    <h3 id="forecastTableTitle" class="panel-title">{{ __('dashboard.forecast.title') }}</h3>
                 </div>
                 <span class="mono" style="font-size:0.72rem;color:var(--ink-muted);">WMO CODE · NORMALIZED JSON</span>
             </div>
@@ -255,17 +269,17 @@
                 <table class="ledger-table">
                     <thead>
                         <tr>
-                            <th>Tanggal</th>
-                            <th>Kondisi WMO</th>
-                            <th>Rentang Suhu (Min / Max)</th>
-                            <th>Curah Hujan</th>
-                            <th>Angin Maks</th>
-                            <th>UV Maks</th>
+                            <th>{{ __('dashboard.forecast.col_date') }}</th>
+                            <th>{{ __('dashboard.forecast.col_condition') }}</th>
+                            <th>{{ __('dashboard.forecast.col_temp_range') }}</th>
+                            <th>{{ __('dashboard.forecast.col_precip') }}</th>
+                            <th>{{ __('dashboard.forecast.col_wind') }}</th>
+                            <th>{{ __('dashboard.forecast.col_uv') }}</th>
                         </tr>
                     </thead>
                     <tbody id="forecastTableBody">
                         <tr>
-                            <td colspan="6" style="text-align:center;color:var(--ink-muted);padding:1.5rem;">Memuat data prakiraan...</td>
+                            <td colspan="6" style="text-align:center;color:var(--ink-muted);padding:1.5rem;">{{ __('dashboard.forecast.loading') }}</td>
                         </tr>
                     </tbody>
                 </table>
@@ -273,15 +287,15 @@
         </section>
 
         {{-- Internal REST API Explorer Console --}}
-        <section id="api-explorer" class="panel" aria-label="REST API Explorer">
+        <section id="api-explorer" class="panel" aria-label="{{ __('dashboard.explorer.aria') }}">
             <div class="panel-head">
                 <div>
-                    <p class="panel-kicker">ENDPOINT INSPECTOR</p>
-                    <h3 class="panel-title">Internal REST API Explorer</h3>
+                    <p class="panel-kicker">{{ __('dashboard.explorer.kicker') }}</p>
+                    <h3 class="panel-title">{{ __('dashboard.explorer.title') }}</h3>
                 </div>
                 <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
-                    <button type="button" id="btnCopyCurl" class="btn btn-xs">Salin cURL</button>
-                    <button type="button" id="btnCopyJson" class="btn btn-xs">Salin JSON</button>
+                    <button type="button" id="btnCopyCurl" class="btn btn-xs">{{ __('dashboard.explorer.copy_curl') }}</button>
+                    <button type="button" id="btnCopyJson" class="btn btn-xs">{{ __('dashboard.explorer.copy_json') }}</button>
                 </div>
             </div>
             <div class="panel-body">
@@ -308,17 +322,17 @@
                     </div>
                 </div>
 
-                <pre id="explorerJson" class="console-output">// Menunggu respons REST API...</pre>
+                <pre id="explorerJson" class="console-output">{{ __('dashboard.explorer.waiting') }}</pre>
             </div>
         </section>
     </main>
 
     <footer class="colophon">
         <div>
-            <strong>Nusantara Weather API</strong> — Standalone Laravel REST API &amp; Caching Showcase oleh <strong>Mukrim</strong>
+            <strong>Nusantara Weather API</strong> — {{ __('dashboard.footer.showcase_by') }} <strong>Mukrim</strong>
         </div>
         <div class="mono" style="font-size:0.72rem;">
-            Upstream: Open-Meteo Forecast API · Service Layer + Cache TTL + Graceful Fallback
+            {{ __('dashboard.footer.tech_stack') }}
         </div>
     </footer>
 
@@ -326,8 +340,9 @@
 
     <script>
         window.WEATHER_DASHBOARD_CONFIG = @json($dashboardConfig);
+        window.__I18N__ = @json($jsTranslations);
     </script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
-    <script src="{{ asset('js/dashboard.js') }}"></script>
+    <script src="{{ asset('js/dashboard.js') }}?v=2"></script>
 </body>
 </html>
