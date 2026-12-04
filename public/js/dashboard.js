@@ -1,5 +1,67 @@
 (() => {
     const config = window.WEATHER_DASHBOARD_CONFIG || {};
+    const i18n = window.__I18N__ || {};
+
+    function t(key, vars = {}, fallback = '') {
+        const raw = typeof i18n[key] === 'string' ? i18n[key] : fallback;
+        return raw.replace(/\{(\w+)\}/g, (_, name) => (
+            Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : `{${name}}`
+        ));
+    }
+
+    function localizeWmoLabel(code, fallbackLabel) {
+        if (i18n.wmo && code !== null && code !== undefined) {
+            const mapped = i18n.wmo[String(code)];
+            if (mapped) {
+                return mapped;
+            }
+        }
+        return fallbackLabel || (i18n.wmo && i18n.wmo.unknown) || 'Kondisi Tidak Diketahui';
+    }
+
+    function localizeCompass(label) {
+        if (!label) {
+            return 'N/A';
+        }
+        if (i18n.compass && i18n.compass[label]) {
+            return i18n.compass[label];
+        }
+        return label;
+    }
+
+    function parseIsoDateParts(dateStr) {
+        if (typeof dateStr !== 'string') {
+            return null;
+        }
+        const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr);
+        if (!match) {
+            return null;
+        }
+        const year = Number(match[1]);
+        const month = Number(match[2]) - 1;
+        const day = Number(match[3]);
+        return new Date(Date.UTC(year, month, day));
+    }
+
+    function localizeDayName(dateStr, fallbackName) {
+        const dt = parseIsoDateParts(dateStr);
+        if (dt && Array.isArray(i18n.days) && i18n.days.length === 7) {
+            return i18n.days[dt.getUTCDay()] || fallbackName;
+        }
+        return fallbackName || dateStr;
+    }
+
+    function localizeShortDate(dateStr, fallbackShort) {
+        const dt = parseIsoDateParts(dateStr);
+        if (dt && Array.isArray(i18n.months) && i18n.months.length === 12) {
+            const monthLabel = i18n.months[dt.getUTCMonth()];
+            if (monthLabel) {
+                return `${dt.getUTCDate()} ${monthLabel}`;
+            }
+        }
+        return fallbackShort || dateStr;
+    }
+
     const state = {
         city: config.defaultCity || 'makassar',
         days: Number(config.defaultDays || 7),
@@ -153,7 +215,7 @@
             if (isFallback) {
                 el.ttlCountdown.textContent = '00:00';
                 el.ttlBarFill.style.width = '0%';
-                el.ttlSub.textContent = 'Fallback aktif — fresh cache tidak digunakan';
+                el.ttlSub.textContent = t('ttl_fallback_active', {}, 'Fallback aktif — fresh cache tidak digunakan');
                 return;
             }
 
@@ -161,8 +223,8 @@
             const pct = Math.min(100, Math.max(0, (state.ttlRemaining / state.ttlTotal) * 100));
             el.ttlBarFill.style.width = `${pct}%`;
             el.ttlSub.textContent = state.ttlRemaining > 0
-                ? `Jendela cache ${state.ttlTotal}s (${Math.round(state.ttlTotal / 60)} menit)`
-                : 'TTL habis — request berikutnya memicu LIVE FETCH';
+                ? t('ttl_window', { seconds: state.ttlTotal, minutes: Math.round(state.ttlTotal / 60) }, `Jendela cache ${state.ttlTotal}s`)
+                : t('ttl_expired', {}, 'TTL habis — request berikutnya memicu LIVE FETCH');
         };
 
         renderTtl();
@@ -182,17 +244,17 @@
     function renderTelemetry(meta) {
         const status = meta.cache_status || 'LIVE FETCH';
         let tagClass = 'tag-live';
-        let statusHint = 'Diambil langsung dari Open-Meteo Public API lalu disimpan ke Laravel Cache.';
+        let statusHint = t('status_live', {}, 'Diambil langsung dari Open-Meteo Public API lalu disimpan ke Laravel Cache.');
 
         if (status === 'CACHE HIT') {
             tagClass = 'tag-hit';
-            statusHint = 'Disajikan langsung dari Laravel Cache tanpa panggilan HTTP ke upstream.';
+            statusHint = t('status_hit', {}, 'Disajikan langsung dari Laravel Cache tanpa panggilan HTTP ke upstream.');
         } else if (status === 'STALE FALLBACK') {
             tagClass = 'tag-stale';
-            statusHint = 'Upstream tidak tersedia — menyajikan snapshot terakhir dari stale cache 24 jam.';
+            statusHint = t('status_stale', {}, 'Upstream tidak tersedia — menyajikan snapshot terakhir dari stale cache 24 jam.');
         } else if (status === 'EMERGENCY FALLBACK') {
             tagClass = 'tag-emergency';
-            statusHint = 'Upstream tidak tersedia & cache kota kosong — menyajikan baseline fallback.';
+            statusHint = t('status_emergency', {}, 'Upstream tidak tersedia & cache kota kosong — menyajikan baseline fallback.');
         }
 
         el.statusBadge.className = `status-tag ${tagClass}`;
@@ -216,9 +278,15 @@
             el.fallbackBanner.classList.add('show');
             el.fallbackBanner.classList.toggle('emergency', isEmergency);
             el.fallbackTitle.textContent = isEmergency
-                ? 'EMERGENCY FALLBACK — Upstream Tidak Terjangkau & Cache Kosong'
-                : 'STALE FALLBACK — Menyajikan Snapshot Cache Terakhir';
-            el.fallbackMessage.textContent = `${meta.fallback_reason || 'API upstream tidak dapat dijangkau.'} Respons tetap HTTP 200 tanpa error 500.`;
+                ? t('fallback_emergency_title', {}, 'EMERGENCY FALLBACK — Upstream Tidak Terjangkau & Cache Kosong')
+                : t('fallback_stale_title', {}, 'STALE FALLBACK — Menyajikan Snapshot Cache Terakhir');
+            const reason = meta.simulated_outage
+                ? t('fallback_simulated_reason', {}, meta.fallback_reason || 'Simulasi gangguan upstream Open-Meteo API diaktifkan.')
+                : (i18n.locale === 'en'
+                    ? t('fallback_default_reason', {}, 'Upstream API is unreachable.')
+                    : (meta.fallback_reason || t('fallback_default_reason', {}, 'API upstream tidak dapat dijangkau.')));
+            const http200Note = t('fallback_http_200_note', {}, 'Respons tetap HTTP 200 tanpa error 500.');
+            el.fallbackMessage.textContent = `${reason} ${http200Note}`;
         } else {
             el.fallbackBanner.classList.remove('show', 'emergency');
         }
@@ -226,44 +294,54 @@
 
     function renderWeatherHeroAndKpis(data) {
         const { city, current, summary } = data;
+        const windUnit = t('wind_unit', {}, 'km/j');
 
         el.heroCity.textContent = city.name;
         el.heroRegion.textContent = `${city.province} · ${city.region} (${city.tz_abbr})`;
         el.heroCoords.textContent = `${Number(city.latitude).toFixed(4)}, ${Number(city.longitude).toFixed(4)}`;
         el.heroIcon.innerHTML = weatherIconSvg(current.weather_icon, 30);
         el.heroTemp.textContent = `${current.temperature_c}°C`;
-        el.heroCondition.textContent = current.weather_label;
-        el.heroFeels.textContent = `Terasa ${current.feels_like_c}°C · Observasi ${current.observed_at.replace('T', ' ')}`;
+        el.heroCondition.textContent = localizeWmoLabel(current.weather_code, current.weather_label);
+        el.heroFeels.textContent = t('feels_observed', {
+            feels: current.feels_like_c,
+            time: current.observed_at.replace('T', ' '),
+        }, `Terasa ${current.feels_like_c}°C · Observasi ${current.observed_at.replace('T', ' ')}`);
 
         el.heroSummaryPills.innerHTML = `
-            <span>Rerata Max (${summary.days_requested}h): <strong>${summary.avg_temp_max_c}°C</strong></span>
-            <span>Rerata Min (${summary.days_requested}h): <strong>${summary.avg_temp_min_c}°C</strong></span>
-            <span>Akumulasi Hujan: <strong>${summary.total_precipitation_mm} mm</strong></span>
+            <span>${t('avg_max', { days: summary.days_requested }, `Rerata Max (${summary.days_requested}h)`)}: <strong>${summary.avg_temp_max_c}°C</strong></span>
+            <span>${t('avg_min', { days: summary.days_requested }, `Rerata Min (${summary.days_requested}h)`)}: <strong>${summary.avg_temp_min_c}°C</strong></span>
+            <span>${t('total_rain', {}, 'Akumulasi Hujan')}: <strong>${summary.total_precipitation_mm} mm</strong></span>
         `;
 
         el.kpiHumidity.textContent = `${current.humidity_pct}%`;
         el.kpiHumidityFoot.textContent = current.humidity_pct >= 80
-            ? 'Lembap tinggi khas tropis'
-            : 'Kelembapan udara stabil';
+            ? t('humidity_high', {}, 'Lembap tinggi khas tropis')
+            : t('humidity_stable', {}, 'Kelembapan udara stabil');
 
-        el.kpiWind.textContent = `${current.wind_speed_kmh} km/j`;
-        el.kpiWindFoot.textContent = `Arah ${current.wind_direction_label} (${current.wind_direction_deg ?? '-'}°) · Maks ${summary.max_wind_speed_kmh}`;
+        el.kpiWind.textContent = `${current.wind_speed_kmh} ${windUnit}`;
+        el.kpiWindFoot.textContent = t('wind_foot', {
+            dir: localizeCompass(current.wind_direction_label),
+            deg: current.wind_direction_deg ?? '-',
+            max: summary.max_wind_speed_kmh,
+        }, `Arah ${current.wind_direction_label} (${current.wind_direction_deg ?? '-'}°) · Maks ${summary.max_wind_speed_kmh}`);
 
         el.kpiRain.textContent = `${current.precipitation_mm} mm`;
-        el.kpiRainFoot.textContent = `Peluang puncak ${summary.max_precipitation_prob_pct}%`;
+        el.kpiRainFoot.textContent = t('rain_foot', { prob: summary.max_precipitation_prob_pct }, `Peluang puncak ${summary.max_precipitation_prob_pct}%`);
 
         el.kpiCloudUv.textContent = `${current.cloud_cover_pct}%`;
-        el.kpiCloudUvFoot.textContent = `UV maks ${summary.max_uv_index}`;
+        el.kpiCloudUvFoot.textContent = t('uv_foot', { uv: summary.max_uv_index }, `UV maks ${summary.max_uv_index}`);
     }
 
     function renderForecastTable(daily, days) {
-        el.forecastTableTitle.textContent = `Detail Prakiraan Harian (${days} Hari)`;
+        el.forecastTableTitle.textContent = t('forecast_title_days', { days }, `Detail Prakiraan Harian (${days} Hari)`);
 
         if (!daily || daily.length === 0) {
-            el.forecastTableBody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:#70757c;padding:1.5rem;">Data prakiraan tidak tersedia.</td></tr>`;
+            el.forecastTableBody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:#70757c;padding:1.5rem;">${t('forecast_empty', {}, 'Data prakiraan tidak tersedia.')}</td></tr>`;
             return;
         }
 
+        const windUnit = t('wind_unit', {}, 'km/j');
+        const todayLabel = t('today', {}, 'Hari Ini');
         const minAll = Math.min(...daily.map((d) => d.temp_min_c));
         const maxAll = Math.max(...daily.map((d) => d.temp_max_c));
         const span = Math.max(1, maxAll - minAll);
@@ -271,18 +349,20 @@
         el.forecastTableBody.innerHTML = daily.map((day, index) => {
             const leftPct = ((day.temp_min_c - minAll) / span) * 100;
             const widthPct = Math.max(14, ((day.temp_max_c - day.temp_min_c) / span) * 100);
-            const dayLabel = index === 0 ? 'Hari Ini' : day.day_name;
+            const dayLabel = index === 0 ? todayLabel : localizeDayName(day.date, day.day_name);
+            const shortDate = localizeShortDate(day.date, day.short_date);
+            const weatherLabel = localizeWmoLabel(day.weather_code, day.weather_label);
 
             return `
                 <tr>
                     <td>
                         <div style="font-weight:600;">${dayLabel}</div>
-                        <div class="mono" style="font-size:0.72rem;color:#70757c;">${day.short_date}</div>
+                        <div class="mono" style="font-size:0.72rem;color:#70757c;">${shortDate}</div>
                     </td>
                     <td>
                         <span class="cond-badge tone-${day.weather_tone || 'slate'}">
                             ${weatherIconSvg(day.weather_icon, 14)}
-                            ${day.weather_label}
+                            ${weatherLabel}
                         </span>
                     </td>
                     <td>
@@ -298,7 +378,7 @@
                         <strong>${day.precipitation_mm} mm</strong>
                         <span style="color:#70757c;font-size:0.74rem;">(${day.precipitation_prob_pct}%)</span>
                     </td>
-                    <td class="mono">${day.wind_speed_max_kmh} km/j</td>
+                    <td class="mono">${day.wind_speed_max_kmh} ${windUnit}</td>
                     <td class="mono">
                         <span style="font-weight:600;color:${day.uv_index_max >= 8 ? '#9f1239' : '#0f5c5c'};">
                             ${day.uv_index_max}
@@ -342,7 +422,12 @@
         }
 
         const daily = data.daily || [];
-        const labels = daily.map((d, idx) => (idx === 0 ? `Hari Ini (${d.short_date})` : `${d.day_name} ${d.short_date}`));
+        const todayLabel = t('today', {}, 'Hari Ini');
+        const labels = daily.map((d, idx) => {
+            const shortDate = localizeShortDate(d.date, d.short_date);
+            const dayName = localizeDayName(d.date, d.day_name);
+            return idx === 0 ? `${todayLabel} (${shortDate})` : `${dayName} ${shortDate}`;
+        });
 
         const tempCtx = document.getElementById('tempChart');
         if (tempCtx) {
@@ -356,7 +441,7 @@
                     labels,
                     datasets: [
                         {
-                            label: 'Max (°C)',
+                            label: t('chart_max', {}, 'Max (°C)'),
                             data: daily.map((d) => d.temp_max_c),
                             borderColor: palette.ochre,
                             backgroundColor: palette.ochreFill,
@@ -368,7 +453,7 @@
                             fill: true,
                         },
                         {
-                            label: 'Min (°C)',
+                            label: t('chart_min', {}, 'Min (°C)'),
                             data: daily.map((d) => d.temp_min_c),
                             borderColor: palette.teal,
                             backgroundColor: palette.tealFill,
@@ -431,7 +516,7 @@
                     labels: hourly.map((h) => h.hour_label),
                     datasets: [
                         {
-                            label: 'Kelembapan (%)',
+                            label: t('chart_humidity', {}, 'Kelembapan (%)'),
                             data: hourly.map((h) => h.humidity_pct),
                             borderColor: palette.teal,
                             backgroundColor: palette.tealFill,
@@ -442,7 +527,7 @@
                             yAxisID: 'y',
                         },
                         {
-                            label: 'Suhu (°C)',
+                            label: t('chart_temp', {}, 'Suhu (°C)'),
                             data: hourly.map((h) => h.temperature_c),
                             borderColor: palette.ochre,
                             backgroundColor: 'transparent',
@@ -477,7 +562,12 @@
         }
 
         const daily = data.daily || [];
-        const labels = daily.map((d, idx) => (idx === 0 ? 'Hari Ini' : `${d.day_name} ${d.short_date}`));
+        const todayLabel = t('today', {}, 'Hari Ini');
+        const labels = daily.map((d, idx) => (
+            idx === 0
+                ? todayLabel
+                : `${localizeDayName(d.date, d.day_name)} ${localizeShortDate(d.date, d.short_date)}`
+        ));
 
         secondaryChart = new Chart(ctx, {
             type: 'bar',
@@ -486,7 +576,7 @@
                 datasets: [
                     {
                         type: 'bar',
-                        label: 'Hujan (mm)',
+                        label: t('chart_rain', {}, 'Hujan (mm)'),
                         data: daily.map((d) => d.precipitation_mm),
                         backgroundColor: palette.oceanBar,
                         borderRadius: 2,
@@ -495,7 +585,7 @@
                     },
                     {
                         type: 'line',
-                        label: 'Peluang (%)',
+                        label: t('chart_prob', {}, 'Peluang (%)'),
                         data: daily.map((d) => d.precipitation_prob_pct),
                         borderColor: palette.ochre,
                         backgroundColor: 'transparent',
@@ -537,7 +627,7 @@
         el.explorerUrl.textContent = `${method} ${url}`;
         el.explorerHttpBadge.textContent = `HTTP ${statusCode}`;
         el.explorerHttpBadge.className = `status-tag ${statusCode >= 200 && statusCode < 300 ? 'tag-hit' : 'tag-emergency'}`;
-        el.explorerLatency.textContent = `${clientLatencyMs} ms (round-trip)`;
+        el.explorerLatency.textContent = t('round_trip', { ms: clientLatencyMs }, `${clientLatencyMs} ms (round-trip)`);
         el.explorerJson.textContent = JSON.stringify(payload, null, 2);
     }
 
@@ -592,7 +682,7 @@
             updateExplorerView('GET', url, res.status, json, roundTrip);
 
             if (!res.ok || !json.success) {
-                showToast(json.message || 'Gagal mengambil data cuaca.');
+                showToast(json.message || t('toast_fetch_error', {}, 'Gagal mengambil data cuaca.'));
                 return;
             }
 
@@ -604,10 +694,13 @@
             refreshCityPillsStatus();
 
             if (forceRefresh) {
-                showToast(`Force refresh selesai [${json.meta.cache_status} · ${json.meta.response_time_ms} ms]`);
+                showToast(t('toast_force_refresh_done', {
+                    status: json.meta.cache_status,
+                    ms: json.meta.response_time_ms,
+                }, `Force refresh selesai [${json.meta.cache_status} · ${json.meta.response_time_ms} ms]`));
             }
         } catch (err) {
-            showToast(`Kesalahan jaringan: ${err.message}`);
+            showToast(t('toast_network_error', { error: err.message }, `Kesalahan jaringan: ${err.message}`));
         } finally {
             setLoading(false);
         }
@@ -632,11 +725,21 @@
             const roundTrip = (performance.now() - t0).toFixed(1);
 
             updateExplorerView('POST', url, res.status, json, roundTrip);
-            showToast(json.message || 'Cache berhasil dibersihkan.');
+
+            let toastMessage = t('toast_cache_cleared', {}, 'Cache berhasil dibersihkan.');
+            if (Array.isArray(json.cleared_cities) && json.cleared_cities.length === 1) {
+                toastMessage = t('toast_cache_cleared_single', { city: json.cleared_cities[0] }, json.message || toastMessage);
+            } else if (Array.isArray(json.cleared_cities) && json.cleared_cities.length > 1) {
+                toastMessage = t('toast_cache_cleared_all', { count: json.cleared_cities.length }, json.message || toastMessage);
+            } else if (json.message && i18n.locale !== 'en') {
+                toastMessage = json.message;
+            }
+
+            showToast(toastMessage);
             startTtlTimer(0, state.ttlTotal, false);
             refreshCityPillsStatus();
         } catch (err) {
-            showToast(`Gagal membersihkan cache: ${err.message}`);
+            showToast(t('toast_cache_clear_error', { error: err.message }, `Gagal membersihkan cache: ${err.message}`));
         } finally {
             setLoading(false);
         }
@@ -664,9 +767,9 @@
                 const json = await res.json();
                 const roundTrip = (performance.now() - t0).toFixed(1);
                 updateExplorerView('GET', url, res.status, json, roundTrip);
-                showToast(`GET /api/weather/cities selesai (${roundTrip} ms)`);
+                showToast(t('toast_cities_done', { ms: roundTrip }, `GET /api/weather/cities selesai (${roundTrip} ms)`));
             } catch (err) {
-                showToast(`Gagal memanggil /api/weather/cities: ${err.message}`);
+                showToast(t('toast_cities_error', { error: err.message }, `Gagal memanggil /api/weather/cities: ${err.message}`));
             } finally {
                 setLoading(false);
             }
@@ -723,10 +826,12 @@
             state.simulateDown = !state.simulateDown;
             el.btnSimulateDown.classList.toggle('btn-outage-active', state.simulateDown);
             el.btnSimulateDown.classList.toggle('btn-outage', !state.simulateDown);
-            el.simulateDownLabel.textContent = state.simulateDown ? 'API Down: AKTIF' : 'Simulasi API Down';
+            el.simulateDownLabel.textContent = state.simulateDown
+                ? t('btn_simulate_active', {}, 'API Down: AKTIF')
+                : t('btn_simulate_idle', {}, 'Simulasi API Down');
             showToast(state.simulateDown
-                ? 'Mode Simulasi API Down AKTIF — menguji graceful fallback...'
-                : 'Simulasi API Down dimatikan — kembali normal.');
+                ? t('toast_simulate_on', {}, 'Mode Simulasi API Down AKTIF — menguji graceful fallback...')
+                : t('toast_simulate_off', {}, 'Simulasi API Down dimatikan — kembali normal.'));
             fetchWeather();
         });
     }
@@ -752,9 +857,9 @@
             }
             try {
                 await navigator.clipboard.writeText(JSON.stringify(state.lastExplorerJson, null, 2));
-                showToast('Response JSON disalin ke clipboard.');
+                showToast(t('toast_json_copied', {}, 'Response JSON disalin ke clipboard.'));
             } catch {
-                showToast('Gagal menyalin JSON.');
+                showToast(t('toast_json_copy_error', {}, 'Gagal menyalin JSON.'));
             }
         });
     }
@@ -767,9 +872,9 @@
                 : `curl -X GET "${fullUrl}" -H "Accept: application/json"`;
             try {
                 await navigator.clipboard.writeText(curlCmd);
-                showToast('Perintah cURL disalin ke clipboard.');
+                showToast(t('toast_curl_copied', {}, 'Perintah cURL disalin ke clipboard.'));
             } catch {
-                showToast('Gagal menyalin cURL.');
+                showToast(t('toast_curl_copy_error', {}, 'Gagal menyalin cURL.'));
             }
         });
     }
