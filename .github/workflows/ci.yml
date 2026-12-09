@@ -1,0 +1,154 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'feat/**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-postgres-redis:
+    name: Backend Tests (PostgreSQL 16 + Redis 7)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: weather_ci
+          POSTGRES_USER: weather
+          POSTGRES_PASSWORD: weather_secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U weather -d weather_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      APP_ENV: testing
+      DB_CONNECTION: pgsql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_DATABASE: weather_ci
+      DB_USERNAME: weather
+      DB_PASSWORD: weather_secret
+      CACHE_STORE: redis
+      REDIS_CLIENT: phpredis
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: 6379
+      SESSION_DRIVER: array
+      QUEUE_CONNECTION: sync
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.3 with PostgreSQL and Redis extensions
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_pgsql, redis, mbstring, bcmath, xml, curl, dom
+          coverage: none
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Prepare test environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate --ansi
+
+      - name: PHP syntax lint
+        run: find app config database routes tests -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: JavaScript syntax check
+        run: node --check public/js/dashboard.js
+
+      - name: Run database migrations on PostgreSQL 16
+        run: php artisan migrate --force --no-interaction
+
+      - name: Run PostgreSQL 16 EXPLAIN ANALYZE query check
+        run: |
+          php -r '
+          require "vendor/autoload.php";
+          $app = require "bootstrap/app.php";
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          if (config("database.default") !== "pgsql") {
+              fwrite(STDERR, "Expected pgsql connection, got " . config("database.default") . PHP_EOL);
+              exit(1);
+          }
+          $plan = Illuminate\Support\Facades\DB::select("EXPLAIN ANALYZE SELECT key, expiration FROM cache WHERE expiration > 0");
+          foreach ($plan as $row) {
+              echo $row->{"QUERY PLAN"} . PHP_EOL;
+          }
+          '
+
+      - name: Verify /api/health against live PostgreSQL 16 and Redis 7
+        run: |
+          php -r '
+          require "vendor/autoload.php";
+          $app = require "bootstrap/app.php";
+          $kernel = $app->make(Illuminate\Contracts\Http\Kernel::class);
+          $request = Illuminate\Http\Request::create("/api/health", "GET", [], [], [], ["HTTP_ACCEPT" => "application/json"]);
+          $response = $kernel->handle($request);
+          $status = $response->getStatusCode();
+          $body = json_decode($response->getContent(), true);
+          $kernel->terminate($request, $response);
+          echo json_encode($body, JSON_PRETTY_PRINT) . PHP_EOL;
+          if ($status !== 200
+              || ($body["status"] ?? null) !== "ok"
+              || ($body["checks"]["database"]["ok"] ?? false) !== true
+              || ($body["checks"]["database"]["driver"] ?? null) !== "pgsql"
+              || ($body["checks"]["redis"]["ok"] ?? false) !== true
+              || ($body["checks"]["redis"]["status"] ?? null) !== "ok") {
+              fwrite(STDERR, "Health check assertion failed (HTTP {$status})." . PHP_EOL);
+              exit(1);
+          }
+          '
+
+      - name: Run PHPUnit test suite against PostgreSQL 16 and Redis 7
+        run: php artisan test --testdox
+
+  docker-build:
+    name: Docker Multi-Stage Build & Smoke Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build non-root app image
+        run: docker build --target app -t weather-api:ci .
+
+      - name: Verify non-root UID 1000, PHP extensions, and PHP-FPM config
+        run: |
+          set -euo pipefail
+
+          ID_OUTPUT=$(docker run --rm weather-api:ci id)
+          echo "Container identity: $ID_OUTPUT"
+          echo "$ID_OUTPUT" | grep -q "uid=1000("
+
+          MODULES=$(docker run --rm weather-api:ci php -m)
+          echo "$MODULES"
+          for ext in pdo_pgsql pdo_mysql redis "Zend OPcache"; do
+            echo "$MODULES" | grep -Fq "$ext" || { echo "Missing PHP module: $ext"; exit 1; }
+          done
+
+          docker run --rm weather-api:ci php-fpm -t

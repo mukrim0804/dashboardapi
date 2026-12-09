@@ -8,6 +8,7 @@ return [
 
     'cache_ttl_seconds' => (int) env('WEATHER_CACHE_TTL', 300),
     'stale_ttl_seconds' => (int) env('WEATHER_STALE_CACHE_TTL', 86400),
+    'rate_limit_per_minute' => (int) env('WEATHER_API_RATE_LIMIT', 60),
 
     'default_city' => env('WEATHER_DEFAULT_CITY', 'makassar'),
     'default_days' => 7,

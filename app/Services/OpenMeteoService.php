@@ -134,12 +134,14 @@ class OpenMeteoService
             }
         }
 
+        $upstreamStatus = null;
+
         try {
             if ($simulateDown) {
                 throw new RuntimeException('Simulasi gangguan upstream Open-Meteo API diaktifkan untuk demo graceful fallback.');
             }
 
-            $rawPayload = $this->fetchFromUpstream($city);
+            $rawPayload = $this->fetchFromUpstream($city, $upstreamStatus);
             $normalized = $this->normalizePayload($rawPayload, $city);
 
             $now = Carbon::now($city['timezone']);
@@ -174,15 +176,26 @@ class OpenMeteoService
                 fallbackReason: null,
             );
         } catch (Throwable $exception) {
-            Log::warning('Open-Meteo upstream fetch failed; triggering graceful fallback.', [
-                'city' => $slug,
-                'simulated_outage' => $simulateDown,
-                'error' => $exception->getMessage(),
-            ]);
-
             $staleEntry = Cache::get($staleKey);
+            $hasStale = is_array($staleEntry) && isset($staleEntry['payload']);
+            $latencyMs = round((hrtime(true) - $startedAt) / 1_000_000, 2);
 
-            if (is_array($staleEntry) && isset($staleEntry['payload'])) {
+            $logContext = [
+                'event' => 'weather.upstream.fallback',
+                'city' => $slug,
+                'days' => $days,
+                'cache_hit' => $hasStale,
+                'fallback_status' => $hasStale ? self::STATUS_STALE_FALLBACK : self::STATUS_EMERGENCY_FALLBACK,
+                'simulated_outage' => $simulateDown,
+                'upstream_status' => $upstreamStatus,
+                'cache_driver' => (string) config('cache.default'),
+                'latency_ms' => $latencyMs,
+                'error' => $exception->getMessage(),
+            ];
+
+            Log::channel('weather_json')->warning('Open-Meteo upstream fetch failed; triggering graceful fallback.', $logContext);
+
+            if ($hasStale) {
                 return $this->formatEnvelope(
                     normalizedData: $this->sliceForDays($staleEntry['payload'], $days),
                     status: self::STATUS_STALE_FALLBACK,
@@ -276,7 +289,7 @@ class OpenMeteoService
      *
      * @throws ConnectionException
      */
-    private function fetchFromUpstream(array $city): array
+    private function fetchFromUpstream(array $city, ?int &$upstreamStatus = null): array
     {
         $response = Http::acceptJson()
             ->timeout((int) config('weather.timeout_seconds', 6))
@@ -323,8 +336,10 @@ class OpenMeteoService
                 'forecast_days' => 7,
             ]);
 
+        $upstreamStatus = $response->status();
+
         if (! $response->successful()) {
-            throw new RuntimeException("Open-Meteo API mengembalikan HTTP status {$response->status()}.");
+            throw new RuntimeException("Open-Meteo API mengembalikan HTTP status {$upstreamStatus}.");
         }
 
         $json = $response->json();

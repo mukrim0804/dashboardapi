@@ -27,6 +27,7 @@
                 <a href="#analytics">{{ __('dashboard.header.nav_charts') }}</a>
                 <a href="#prakiraan">{{ __('dashboard.header.nav_forecast') }}</a>
                 <a href="#api-explorer">{{ __('dashboard.header.nav_console') }}</a>
+                <a href="{{ route('docs.api') }}" target="_blank" rel="noopener">API Docs</a>
                 <span class="masthead-spec">TTL {{ (int) ($cacheTtlSeconds / 60) }}m · {{ strtoupper($cacheDriver) }}</span>
                 <div class="masthead-lang" role="group" aria-label="{{ __('dashboard.header.lang_switcher_aria') }}">
                     <div class="lang-switch">
