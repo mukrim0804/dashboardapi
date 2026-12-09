@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Services\OpenMeteoService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 class WeatherApiTest extends TestCase
@@ -14,6 +15,12 @@ class WeatherApiTest extends TestCase
         parent::setUp();
         Cache::flush();
         Http::preventStrayRequests();
+    }
+
+    protected function tearDown(): void
+    {
+        Cache::flush();
+        parent::tearDown();
     }
 
     /**
@@ -254,5 +261,63 @@ class WeatherApiTest extends TestCase
         $invalidDays = $this->getJson('/api/weather?city=jakarta&days=14');
         $invalidDays->assertUnprocessable()
             ->assertJsonValidationErrors(['days']);
+    }
+
+    public function test_weather_endpoint_enforces_rate_limit_and_returns_429_json(): void
+    {
+        config(['weather.rate_limit_per_minute' => 3]);
+
+        Http::fake([
+            'api.open-meteo.com/*' => Http::response($this->fakeOpenMeteoResponse(30.8), 200),
+        ]);
+
+        for ($attempt = 1; $attempt <= 3; $attempt++) {
+            $this->getJson('/api/weather?city=makassar&days=3')
+                ->assertOk()
+                ->assertHeader('X-RateLimit-Limit', '3');
+        }
+
+        $throttled = $this->getJson('/api/weather?city=makassar&days=3');
+
+        $throttled->assertStatus(429)
+            ->assertHeader('Retry-After')
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('error.code', 'RATE_LIMIT_EXCEEDED');
+
+        $this->assertGreaterThan(0, (int) $throttled->json('error.retry_after_seconds'));
+    }
+
+    public function test_upstream_fallback_writes_structured_json_log_context(): void
+    {
+        $tempLogPath = sys_get_temp_dir().DIRECTORY_SEPARATOR.'weather_json_test_'.uniqid('', true).'.log';
+        config(['logging.channels.weather_json.handler_with.stream' => $tempLogPath]);
+        Log::forgetChannel('weather_json');
+
+        Http::fake([
+            'api.open-meteo.com/*' => Http::response(['error' => 'Service Unavailable'], 503),
+        ]);
+
+        try {
+            $this->getJson('/api/weather?city=jakarta&days=3')
+                ->assertOk()
+                ->assertJsonPath('meta.cache_status', OpenMeteoService::STATUS_EMERGENCY_FALLBACK);
+
+            $this->assertFileExists($tempLogPath);
+            $lines = array_values(array_filter(explode("\n", trim((string) file_get_contents($tempLogPath)))));
+            $this->assertNotEmpty($lines);
+
+            $record = json_decode($lines[count($lines) - 1], true);
+            $this->assertIsArray($record);
+            $this->assertSame('weather.upstream.fallback', $record['context']['event'] ?? null);
+            $this->assertSame('jakarta', $record['context']['city'] ?? null);
+            $this->assertFalse($record['context']['cache_hit'] ?? null);
+            $this->assertSame(503, $record['context']['upstream_status'] ?? null);
+            $this->assertIsNumeric($record['context']['latency_ms'] ?? null);
+        } finally {
+            Log::forgetChannel('weather_json');
+            if (is_file($tempLogPath)) {
+                @unlink($tempLogPath);
+            }
+        }
     }
 }
